@@ -1,0 +1,63 @@
+<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>videoManager · 영상 관리</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:1250px;background:#101217;color:#f2f4fc;font:15px system-ui;padding:0 4%}header,section,nav,form{display:flex;align-items:center;gap:12px}header{height:85px;border-bottom:1px solid #30343f}strong{font-size:21px;margin-right:auto}b,#health{color:#56e0c2}main{display:grid;grid-template-columns:275px 1fr;gap:24px}article,aside{min-width:0;background:#191d25;border:1px solid #303540;border-radius:16px;padding:20px}h1{margin:36px 0 24px}h3{margin:0 0 18px}button,input{min-width:0;border:0;border-radius:8px;background:#2b3140;color:white;padding:11px;font:inherit}button{cursor:pointer}button:hover{background:#404957}input{flex:1;accent-color:#56e0c2}form button,.primary{background:#56e0c2;color:#102422;font-weight:bold}form{margin-bottom:20px}nav{flex-direction:column;align-items:stretch}nav button{text-align:left;overflow-wrap:anywhere}.selected{outline:1px solid #56e0c2}small,p{color:#abb4c6;line-height:1.7}figure{margin:0;background:#090b10;aspect-ratio:16/9;display:grid;place-items:center;border-radius:10px;overflow:hidden;position:relative}img{position:absolute;width:100%;height:100%;object-fit:contain}section{flex-wrap:wrap;margin-top:18px}#title{margin-right:auto;overflow-wrap:anywhere}#remove{color:#ffa6a6}[hidden]{display:none!important}@media(max-width:800px){main{grid-template-columns:1fr}}
+</style>
+<header><strong><b>▶</b> videoManager</strong><span id="health">연결 중</span></header>
+<h1>영상 관리</h1><main><aside><h3>등록 기기</h3><form><input required maxlength="32" placeholder="기기 이름" aria-label="기기 이름"><button>등록</button></form><nav></nav><p id="endpoint"></p></aside>
+<article><figure><small id="empty">기기를 등록하면 미리보기가 표시됩니다</small><img hidden alt="실시간 영상"></figure>
+<div hidden id="controls"><section><strong id="title"></strong><button id="toggle"></button><button id="copy">기기 키 복사</button><button id="remove">삭제</button></section>
+<section id="win"><button id="overlay"></button>불투명도<input type="range" min="10" max="100" aria-label="불투명도"><output></output></section></div>
+<p>관리 화면을 닫아도 데몬은 계속 실행됩니다.</p></article></main>
+<script>
+const $=x=>document.querySelector(x),img=$('img'),range=$('[type=range]'),auth={Authorization:'Bearer '+location.hash.slice(1)}
+let state,id,last,url,drag=false
+async function api(path,body){
+ const r=await fetch('/'+path,{headers:{...auth,'Content-Type':'application/json'},cache:'no-store',method:body?'POST':'GET',body:JSON.stringify(body)})
+ if(!r.ok)throw Error(String(r.status));return r
+}
+async function send(op,extra={}){
+ try{await api('command',{op,id,...extra});await refresh()}catch(e){alert('명령 실패 '+e)}
+}
+function render(){
+ const devices=state.devices,keys=Object.keys(devices)
+ if(!devices[id])id=keys[0]
+ const d=devices[id]
+ $('nav').replaceChildren(...keys.map(k=>{
+ const btn=document.createElement('button'),v=devices[k]
+ btn.textContent=(v.live?'🟢 ':'○ ')+v.name+' · '+(v.live?'수신 중':v.active?'대기':'중지')
+ btn.className=k===id?'selected':''
+ btn.onclick=()=>{id=k;render()};return btn
+ }))
+ $('#endpoint').textContent='수신 주소 '+state.address
+ $('#controls').hidden=!d
+ if(last!==id||!d?.live)img.hidden=true
+ last=id
+ $('#empty').textContent=!d?'먼저 기기를 등록하세요':d.active?'영상 수신 대기 중':'세션 중지됨'
+ if(!d)return
+ $('#title').textContent=d.name+(d.live?' · '+d.size.join(' × '):'')
+ $('#toggle').textContent=d.active?'세션 중지':'세션 시작'
+ $('#win').hidden=!state.windows||!d.active
+ $('#overlay').textContent=state.overlay===id?'오버레이 숨기기':'오버레이 표시'
+ if(!drag){range.value=state.opacity;$('output').value=range.value+'%'}
+}
+async function refresh(){
+ try{state=await(await api('state')).json();render();$('#health').textContent='● 데몬 실행 중'}
+ catch(e){$('#health').textContent='연결 실패 '+e;img.hidden=true;state=null;$('#controls').hidden=true}
+}
+async function preview(){
+ const k=id
+ try{if(state?.devices[k]?.live){
+ const blob=await(await api('frame/'+k)).blob()
+ if(k===id&&state?.devices[k]?.live){if(url)URL.revokeObjectURL(url);img.src=url=URL.createObjectURL(blob);img.hidden=false}
+ }}catch{img.hidden=true}setTimeout(preview,66)
+}
+$('form').onsubmit=e=>{e.preventDefault();send('register',{name:$('input').value});$('input').value=''}
+$('#toggle').onclick=()=>send(state.devices[id].active?'stop':'start')
+$('#remove').onclick=()=>confirm('기기와 인증 키를 삭제할까요?')&&send('remove')
+$('#copy').onclick=async()=>{await navigator.clipboard.writeText(id);$('#copy').textContent='복사 완료';setTimeout(()=>$('#copy').textContent='기기 키 복사',1500)}
+$('#overlay').onclick=()=>send('overlay',{id:state.overlay===id?null:id,opacity:+range.value})
+range.oninput=()=>{drag=true;$('output').value=range.value+'%'}
+range.onchange=async()=>{await send('overlay',{id:state.overlay,opacity:+range.value});drag=false}
+refresh();setInterval(refresh,1000);preview()
+</script></html>
